@@ -758,7 +758,7 @@ func TestInlineFragments(t *testing.T) {
 					}`)
 	})
 	t.Run("overlapping union to union fragment spreads", func(t *testing.T) {
-		run(t, fragmentSpreadInline, `
+		run(t, registerFragmentSpreadInline, `
 				schema {
 					query: Query
 				}
@@ -794,7 +794,7 @@ func TestInlineFragments(t *testing.T) {
 				}`)
 	})
 	t.Run("non overlapping unions shouldn't merge", func(t *testing.T) {
-		run(t, fragmentSpreadInline, `
+		run(t, registerFragmentSpreadInline, `
 				schema {
 					query: Query
 				}
