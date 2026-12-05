@@ -1,0 +1,51 @@
+name: angel tag
+
+on:
+  push:
+    branches:
+      - angel/main
+
+permissions:
+  contents: write
+
+concurrency:
+  group: angel-tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out angel/main with tags
+        uses: actions/checkout@v4
+        with:
+          ref: angel/main
+          fetch-depth: 0
+
+      - name: Compute and push the release tag
+        run: |
+          set -euo pipefail
+          base="$(jq -r '.v2' release-please-manifest.json)"
+          if [ -z "$base" ] || [ "$base" = "null" ]; then
+            echo "could not read the v2 version from release-please-manifest.json" >&2
+            exit 1
+          fi
+          prefix="v${base}-angel."
+          last=0
+          while IFS= read -r existing; do
+            n="${existing#"$prefix"}"
+            if [ "$n" -gt "$last" ] 2>/dev/null; then
+              last="$n"
+            fi
+          done < <(git tag -l "${prefix}*")
+          tag="${prefix}$((last + 1))"
+          if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
+            echo "tag ${tag} already exists; nothing to do"
+            exit 0
+          fi
+          git config user.name "angel-tag"
+          git config user.email "angel-tag@users.noreply.github.com"
+          git tag -a "${tag}" -m "Fork release ${tag}"
+          git push origin "${tag}"
+          echo "pushed ${tag}"
