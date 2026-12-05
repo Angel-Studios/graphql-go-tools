@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"google.golang.org/protobuf/encoding/protowire"
+	protoref "google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/wundergraph/astjson"
 )
@@ -46,12 +47,20 @@ type wireField struct {
 	wireType     protowire.Type
 	runtimeEnum  *runtimeEnum
 	staticValue  string
+	defaultValue *astjson.Value // schema default, used when the request omits the field
 	jsonPath     string
 	optional     bool
 	repeated     bool
 	listMetadata *ListMetadata
 	fieldMessage *runtimeMessage
 	child        *wireMessage
+}
+
+// isOptionalScalar reports whether the field is a nullable scalar. The proto
+// field is a google.protobuf.*Value wrapper or a proto3 optional scalar.
+// Nullable enums are plain proto enum fields: protobuf has no wrapper type for them.
+func (f *wireField) isOptionalScalar() bool {
+	return f.optional && f.dataType != DataTypeMessage && f.dataType != DataTypeEnum
 }
 
 const (
@@ -131,6 +140,14 @@ func compileMessageFields(schema *runtimeSchema, messageFields []programField, c
 			listMetadata: messageField.listMetadata,
 		}
 
+		if messageField.defaultValue != "" {
+			defaultValue, err := astjson.Parse(messageField.defaultValue)
+			if err != nil {
+				return nil, fmt.Errorf("invalid default value for field %s: %w", messageField.jsonPath, err)
+			}
+			wf.defaultValue = defaultValue
+		}
+
 		if messageField.enumName != "" {
 			rtEnum, ok := schema.enumByName[messageField.enumName]
 			if !ok {
@@ -167,12 +184,37 @@ func compileMessageFields(schema *runtimeSchema, messageFields []programField, c
 	return fields, nil
 }
 
-// jsonStringBytes returns the bytes of a JSON string value.
-// For a JSON number, it returns the raw number text, for example a numeric GraphQL ID.
+// jsonStringBytes returns the bytes for a proto string or bytes field.
+// A JSON string yields its content. Any other value yields its JSON text: a
+// number for a numeric GraphQL ID, or an object, array or boolean for a JSON
+// scalar, which protographic maps to a proto string.
 func jsonStringBytes(data *astjson.Value) []byte {
-	if data.Type() == astjson.TypeNumber {
+	switch data.Type() {
+	case astjson.TypeString:
+		return data.GetStringBytes()
+	case astjson.TypeNull:
+		return nil
+	default:
 		return data.MarshalTo(nil)
 	}
+}
 
-	return data.GetStringBytes()
+// isWrapperMessage reports whether the message is a google.protobuf wrapper type,
+// for example google.protobuf.StringValue.
+func isWrapperMessage(md protoref.MessageDescriptor) bool {
+	switch md.FullName() {
+	case "google.protobuf.DoubleValue", "google.protobuf.FloatValue",
+		"google.protobuf.Int64Value", "google.protobuf.UInt64Value",
+		"google.protobuf.Int32Value", "google.protobuf.UInt32Value",
+		"google.protobuf.BoolValue", "google.protobuf.StringValue",
+		"google.protobuf.BytesValue":
+		return true
+	}
+
+	return false
+}
+
+// wrapperValue returns the value field of a wrapper message.
+func wrapperValue(wrapper protoref.Message) protoref.Value {
+	return wrapper.Get(wrapper.Descriptor().Fields().ByName(knownTypeOptionalFieldValueName))
 }

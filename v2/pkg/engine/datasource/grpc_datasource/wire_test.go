@@ -26,24 +26,45 @@ enum Status {
 message EmptyRequest {}
 
 message ScalarRequest {
-  string name = 1;
-  int32 age = 2;
-  double score = 3;
-  bool active = 4;
-  float ratio = 5;
-  repeated float ratios = 6;
+  string string_value = 1;
+  int32 int_32 = 2;
+  double double_value = 3;
+  bool bool_value = 4;
+  float float_value = 5;
+  repeated float float_values = 6;
+
+  // The GraphQL spec has no types for these. We support them, but they
+  // need a custom scalar mapping.
+  uint32 uint_32 = 7;
+  uint64 uint_64 = 8;
+  int64 int_64 = 9;
+
+  // We do not support zigzag-encoded (sint) integers. Keep these for future reference.
+  // sint32 sint_32 = 10;
+  // sint64 sint_64 = 11;
+}
+
+message OptionalScalarRequest {
+  optional string string_value = 1;
+  optional float float_value = 2;
+  optional double double_value = 3;
+  optional bool bool_value = 4;
+  optional uint32 uint_32_value = 5;
+  optional uint64 uint_64_value = 6;
+  optional int32 int_32_value = 7;
+  optional int64 int_64_value = 8;
 }
 
 message WrapperScalarRequest {
-  google.protobuf.StringValue name = 1;
-  google.protobuf.Int32Value age = 2;
-  google.protobuf.DoubleValue score = 3;
-  google.protobuf.BoolValue active = 4;
+  google.protobuf.StringValue string_value = 1;
+  google.protobuf.Int32Value int_32 = 2;
+  google.protobuf.DoubleValue double_value = 3;
+  google.protobuf.BoolValue bool_value = 4;
 }
 
 message RepeatedScalarRequest {
-  repeated string tags = 1;
-  repeated int32 scores = 2;
+  repeated string string_values = 1;
+  repeated int32 int_32_values = 2;
 }
 
 message NestedItem {
@@ -170,6 +191,7 @@ message UnionOneOfRequest {
 message MetricContext {
   string id = 1;
   string metric_type = 2;
+  google.protobuf.DoubleValue weight = 3;
 }
 
 message MetricArgs {
@@ -184,6 +206,7 @@ message ResolveMetricRequest {
 message Metric {
   string id = 1;
   string metric_type = 2;
+  google.protobuf.DoubleValue weight = 3;
 }
 
 message MetricsResponse {
@@ -242,6 +265,88 @@ func compileTestProgramMessage(t *testing.T, runtime *runtimeSchema, rpcMessage 
 
 	return message
 }
+
+// compileWrapperScalarRequest compiles WrapperScalarRequest with all of its
+// wrapper fields as nullable scalars.
+func compileWrapperScalarRequest(t *testing.T, runtime *runtimeSchema) *wireMessage {
+	t.Helper()
+	message := compileTestProgramMessage(t, runtime, &RPCMessage{
+		Name: "WrapperScalarRequest",
+		Fields: RPCFields{
+			{Name: "string_value", ProtoTypeName: DataTypeString, JSONPath: "string_value", Optional: true},
+			{Name: "int_32", ProtoTypeName: DataTypeInt32, JSONPath: "int_32", Optional: true},
+			{Name: "double_value", ProtoTypeName: DataTypeDouble, JSONPath: "double_value", Optional: true},
+			{Name: "bool_value", ProtoTypeName: DataTypeBool, JSONPath: "bool_value", Optional: true},
+		},
+	}, runtime.getMessageByName("WrapperScalarRequest"))
+	return compileTestWireMessage(t, runtime, message)
+}
+
+// compileOptionalScalarRequest compiles OptionalScalarRequest with all of its
+// proto3 optional fields as nullable scalars.
+func compileOptionalScalarRequest(t *testing.T, runtime *runtimeSchema) *wireMessage {
+	t.Helper()
+	message := compileTestProgramMessage(t, runtime, optionalScalarRequestMessage(), runtime.getMessageByName("OptionalScalarRequest"))
+	return compileTestWireMessage(t, runtime, message)
+}
+
+// optionalScalarRequestMessage returns OptionalScalarRequest with all of its
+// proto3 optional fields as nullable scalars.
+func optionalScalarRequestMessage() *RPCMessage {
+	return &RPCMessage{
+		Name: "OptionalScalarRequest",
+		Fields: RPCFields{
+			{Name: "string_value", ProtoTypeName: DataTypeString, JSONPath: "string_value", Optional: true},
+			{Name: "double_value", ProtoTypeName: DataTypeDouble, JSONPath: "double_value", Optional: true},
+			{Name: "float_value", ProtoTypeName: DataTypeFloat, JSONPath: "float_value", Optional: true},
+			{Name: "bool_value", ProtoTypeName: DataTypeBool, JSONPath: "bool_value", Optional: true},
+			{Name: "uint_32_value", ProtoTypeName: DataTypeUint32, JSONPath: "uint_32_value", Optional: true},
+			{Name: "uint_64_value", ProtoTypeName: DataTypeUint64, JSONPath: "uint_64_value", Optional: true},
+			{Name: "int_32_value", ProtoTypeName: DataTypeInt32, JSONPath: "int_32_value", Optional: true},
+			{Name: "int_64_value", ProtoTypeName: DataTypeInt64, JSONPath: "int_64_value", Optional: true},
+		},
+	}
+}
+
+// Inputs for WrapperScalarRequest and OptionalScalarRequest. They set every
+// field, either to null or to a value.
+const (
+	wrapperScalarNullInput = `{
+		"string_value": null,
+		"int_32": null,
+		"double_value": null,
+		"bool_value": null
+	}`
+
+	wrapperScalarValuesInput = `{
+		"string_value": "hello",
+		"int_32": 25,
+		"double_value": 3.14,
+		"bool_value": true
+	}`
+
+	optionalScalarNullInput = `{
+		"string_value": null,
+		"double_value": null,
+		"float_value": null,
+		"bool_value": null,
+		"uint_32_value": null,
+		"uint_64_value": null,
+		"int_32_value": null,
+		"int_64_value": null
+	}`
+
+	optionalScalarValuesInput = `{
+		"string_value": "hello",
+		"double_value": 3.14,
+		"float_value": 1.5,
+		"bool_value": true,
+		"uint_32_value": 7,
+		"uint_64_value": 8,
+		"int_32_value": -9,
+		"int_64_value": -10
+	}`
+)
 
 // setWrapperValue sets a google.protobuf wrapper field (e.g. StringValue, Int32Value) on a dynamic message.
 func setWrapperValue(msg *dynamicpb.Message, fieldName protoref.Name, value protoref.Value) {

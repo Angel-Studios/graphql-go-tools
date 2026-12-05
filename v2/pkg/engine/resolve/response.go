@@ -44,16 +44,10 @@ type GraphQLResponse struct {
 }
 
 func (g *GraphQLResponse) SingleFlightAllowed() bool {
-	if g == nil {
+	if g == nil || g.Info == nil {
 		return false
 	}
-	if g.Info == nil {
-		return false
-	}
-	if g.Info.OperationType == ast.OperationTypeQuery {
-		return true
-	}
-	return false
+	return g.Info.OperationType == ast.OperationTypeQuery && len(g.Info.AuthorizationCoordinates) == 0
 }
 
 type GraphQLDeferResponse struct {
@@ -131,7 +125,12 @@ type ResponseWriter interface {
 
 type DeferResponseWriter interface {
 	ResponseWriter
-	Flush() error
+	// Flush sends the buffered payload. final is true when no further payloads
+	// will follow, including an initial result with no surviving deferred work.
+	// Transports can use it to close the stream with the final payload.
+	Flush(final bool) error
+	// Complete releases transport resources after a committed response, including
+	// when execution fails before producing a final payload.
 	Complete()
 }
 
