@@ -662,7 +662,12 @@ func (v *Visitor) introspectionShouldEvaluateIncludeDeprecated(fieldName string,
 	return introspectionEvaluateIncludeDeprecated
 }
 
-func (v *Visitor) includeDeprecatedVariableName(fieldRef int) (name string) {
+type includeDeprecatedArgument struct {
+	variableName string
+	literal      bool
+}
+
+func (v *Visitor) includeDeprecatedArgument(fieldRef int) (arg includeDeprecatedArgument) {
 	if !v.Operation.FieldHasArguments(fieldRef) {
 		return
 	}
@@ -673,11 +678,14 @@ func (v *Visitor) includeDeprecatedVariableName(fieldRef int) (name string) {
 	}
 
 	argValue := v.Operation.ArgumentValue(argRef)
-	if argValue.Kind != ast.ValueKindVariable {
-		return
+	switch argValue.Kind {
+	case ast.ValueKindVariable:
+		arg.variableName = string(v.Operation.VariableValueNameBytes(argValue.Ref))
+	case ast.ValueKindBoolean:
+		arg.literal = bool(v.Operation.BooleanValue(argValue.Ref))
 	}
 
-	return string(v.Operation.VariableValueNameBytes(argValue.Ref))
+	return
 }
 
 func (v *Visitor) resolveSkipArrayItem(fieldRef int, fieldName string, enclosingTypeName string) resolve.SkipArrayItem {
@@ -685,19 +693,20 @@ func (v *Visitor) resolveSkipArrayItem(fieldRef int, fieldName string, enclosing
 		return nil
 	}
 
-	return func(includeDeprecatedVariableName string) resolve.SkipArrayItem {
+	return func(arg includeDeprecatedArgument) resolve.SkipArrayItem {
 		return func(ctx *resolve.Context, itemValue *astjson.Value) bool {
-			shouldIncludeDeprecated := false
+			shouldIncludeDeprecated := arg.literal
 
-			if includeDeprecatedVariableName != "" {
-				shouldIncludeDeprecated = ctx.Variables.GetBool(includeDeprecatedVariableName)
+			if arg.variableName != "" {
+				value := ctx.VariablesView().Get(arg.variableName)
+				shouldIncludeDeprecated = value != nil && value.Type() == astjson.TypeTrue
 			}
 
 			isDeprecated := itemValue.GetBool("isDeprecated")
 
 			return isDeprecated && !shouldIncludeDeprecated
 		}
-	}(v.includeDeprecatedVariableName(fieldRef))
+	}(v.includeDeprecatedArgument(fieldRef))
 }
 
 func (v *Visitor) resolveFieldValue(fieldRef, typeRef int, nullable bool, path []string) resolve.Node {
